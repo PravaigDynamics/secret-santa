@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}Organiser | {{ app_name }}{% endblock %}
+{% block shell_class %}shell-wide{% endblock %}
+{% block content %}
+<div class="admin-head">
+  <div>
+    <p class="eyebrow">Organiser</p>
+    <h1>{{ event.title }}</h1>
+  </div>
+  <div class="stats">
+    <div class="stat"><span class="stat-value">{{ status.total }}</span><span class="stat-label">Players</span></div>
+    <div class="stat"><span class="stat-value">{{ status.revealed }}</span><span class="stat-label">Have drawn</span></div>
+    <div class="stat">
+      <span class="badge {{ 'badge-live' if status.locked else 'badge-draft' }}">{{ 'Draw open' if status.locked else 'Not locked' }}</span>
+      <span class="stat-label">Status</span>
+    </div>
+  </div>
+</div>
+
+<div class="admin-grid">
+  <section class="card">
+    <h2>1. Event details</h2>
+    <form method="post" action="/admin/event" class="form">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <label for="title">Title</label>
+      <input id="title" name="title" value="{{ event.title }}" maxlength="120">
+      <div class="form-row">
+        <div><label for="budget">Budget</label><input id="budget" name="budget" value="{{ event.budget }}" placeholder="Rs 500 to 1,000"></div>
+        <div><label for="exchange_date">Gift exchange</label><input id="exchange_date" name="exchange_date" value="{{ event.exchange_date }}" placeholder="24 Dec, 4 pm, B9 office"></div>
+      </div>
+      <label for="note">Note for everyone (optional)</label>
+      <textarea id="note" name="note" rows="2" maxlength="1000">{{ event.note }}</textarea>
+      <button class="btn btn-secondary" type="submit">Save details</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>2. Add people</h2>
+    {% if status.locked %}
+    <p class="muted">The draw is locked. Reset it below to change the list.</p>
+    {% else %}
+    <p class="muted small">One person per line: <code>Name, email</code>. You can paste straight from Excel. Only {{ domain_suffix }} addresses are accepted.</p>
+    <form method="post" action="/admin/participants" class="form">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <textarea name="entries" rows="6" placeholder="Anita Rao, anita.rao{{ domain_suffix }}&#10;Karthik S, karthik.s{{ domain_suffix }}" required></textarea>
+      <button class="btn btn-secondary" type="submit">Add to list</button>
+    </form>
+    {% endif %}
+  </section>
+
+  <section class="card card-span">
+    <div class="row-between">
+      <h2>Players ({{ participants|length }})</h2>
+      <span class="muted small">Pairs stay hidden here so you can play too.</span>
+    </div>
+    {% if participants %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Name</th><th>Email</th><th>Drawn</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        {% for p in participants %}
+          <tr>
+            <td>{{ p.name }}</td>
+            <td class="muted">{{ p.email }}</td>
+            <td>{% if p.revealed_at %}<span class="badge badge-live">Yes</span>{% else %}<span class="badge badge-draft">Not yet</span>{% endif %}</td>
+            <td class="align-right">
+              {% if not status.locked %}
+              <form method="post" action="/admin/participants/{{ p.id }}/delete">
+                <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                <button class="link-button danger" type="submit" aria-label="Remove {{ p.name }}">Remove</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">No one added yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>3. Exclusions (optional)</h2>
+    <p class="muted small">Two people who should not get each other, for example a couple or two people in the same small team.</p>
+    {% if not status.locked and participants|length >= 2 %}
+    <form method="post" action="/admin/exclusions" class="form form-inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <select name="person_a" required aria-label="First person">
+        {% for p in participants %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+      </select>
+      <select name="person_b" required aria-label="Second person">
+        {% for p in participants %}<option value="{{ p.id }}" {% if loop.index == 2 %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-secondary" type="submit">Add</button>
+    </form>
+    {% endif %}
+    {% if exclusions %}
+    <ul class="list">
+      {% for x in exclusions %}
+      <li>
+        <span>{{ x.person_a.name }} and {{ x.person_b.name }}</span>
+        {% if not status.locked %}
+        <form method="post" action="/admin/exclusions/{{ x.id }}/delete">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <button class="link-button danger" type="submit">Remove</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>4. Lock and open the draw</h2>
+    {% if status.locked %}
+    <p>The draw is open. Share this link with everyone:</p>
+    <div class="share">
+      <code data-share-link>{{ share_url }}</code>
+      <button class="btn btn-secondary" type="button" data-copy>Copy link</button>
+    </div>
+    <details class="danger-zone">
+      <summary>Reset the draw</summary>
+      <p class="muted small">Deletes all pairs so you can edit the list and lock again. If anyone has already drawn, type RESET to confirm, and let them know their name changed.</p>
+      <form method="post" action="/admin/reset" class="form form-inline">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <input name="confirm" placeholder="RESET" aria-label="Type RESET to confirm" autocomplete="off">
+        <button class="btn btn-danger" type="submit">Reset draw</button>
+      </form>
+    </details>
+    {% else %}
+    <p class="muted small">This creates every pair at once in a single loop across the whole group. Nobody gets themselves, nobody just swaps with one person, and every exclusion is respected. After locking, the list cannot be edited.</p>
+    <form method="post" action="/admin/lock">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="btn btn-primary" type="submit" {% if status.total < 3 %}disabled{% endif %}>Lock and generate pairs</button>
+    </form>
+    {% if status.total < 3 %}<p class="muted small">Add at least 3 people first.</p>{% endif %}
+    {% endif %}
+
+    <details class="danger-zone">
+      <summary>Start over (delete everything)</summary>
+      <p class="muted small">Use this after the demo, before loading the real list. Deletes all people, exclusions and pairs.</p>
+      <form method="post" action="/admin/wipe" class="form form-inline">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <input name="confirm" placeholder="WIPE" aria-label="Type WIPE to confirm" autocomplete="off">
+        <button class="btn btn-danger" type="submit">Delete everything</button>
+      </form>
+    </details>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    const text = document.querySelector("[data-share-link]").textContent.trim();
+    navigator.clipboard.writeText(text).then(() => {
+      btn.textContent = "Copied";
+      setTimeout(() => (btn.textContent = "Copy link"), 1800);
+    });
+  });
+</script>
+{% endblock %}

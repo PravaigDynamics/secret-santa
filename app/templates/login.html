@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Sign in | {{ app_name }}{% endblock %}
+{% block content %}
+<section class="card card-narrow">
+  <p class="eyebrow">{{ event.title }}</p>
+  <h1>Find out who you are gifting</h1>
+  <p class="muted">Enter your work email. We will send you a 6-digit code to sign in.</p>
+
+  {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+
+  <form method="post" action="/login" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label for="email">Work email</label>
+    <input id="email" name="email" type="email" required autocomplete="email" autofocus
+           placeholder="firstname{{ domain_suffix }}" value="{{ email or '' }}">
+    <button type="submit" class="btn btn-primary btn-block">Send my code</button>
+  </form>
+
+  {% if event.budget or event.exchange_date %}
+  <dl class="facts">
+    {% if event.budget %}<div><dt>Budget</dt><dd>{{ event.budget }}</dd></div>{% endif %}
+    {% if event.exchange_date %}<div><dt>Gift exchange</dt><dd>{{ event.exchange_date }}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+</section>
+{% endblock %}

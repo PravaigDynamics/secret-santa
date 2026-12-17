@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Your draw | {{ app_name }}{% endblock %}
+{% block content %}
+<section class="card card-draw" data-draw-root data-state="{{ 'revealed' if receiver else ('ready' if event.is_locked else 'waiting') }}">
+  <p class="eyebrow">{{ event.title }}</p>
+  <h1>Hi {{ participant.name }}</h1>
+
+  <div class="gift-stage">
+    <div class="gift {% if receiver %}is-open{% endif %}" data-gift aria-hidden="true">
+      <div class="gift-lid"><span class="gift-bow"></span></div>
+      <div class="gift-box"></div>
+    </div>
+  </div>
+
+  <div class="draw-waiting" {% if event.is_locked %}hidden{% endif %}>
+    <p class="lead">The draw has not opened yet.</p>
+    <p class="muted">The organiser will open it once everyone is on the list. Come back to this page then.</p>
+  </div>
+
+  <div class="draw-ready" {% if not event.is_locked or receiver %}hidden{% endif %}>
+    <p class="lead">Your gift is waiting. Open it to see who you are buying for.</p>
+    <form method="post" action="/draw" data-draw-form>
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-primary btn-lg" data-draw-button>Draw my person</button>
+    </form>
+    <p class="muted small">You only get one draw, and it cannot be changed.</p>
+  </div>
+
+  <div class="draw-result" {% if not receiver %}hidden{% endif %} aria-live="polite">
+    <p class="muted">You are the Secret Santa for</p>
+    <p class="receiver" data-receiver>{{ receiver.name if receiver else '' }}</p>
+    <p class="muted small">Do not tell anyone. You can come back to this page any time to check.</p>
+  </div>
+
+  <p class="flash flash-error" data-draw-error hidden></p>
+
+  {% if event.budget or event.exchange_date or event.note %}
+  <dl class="facts">
+    {% if event.budget %}<div><dt>Budget</dt><dd>{{ event.budget }}</dd></div>{% endif %}
+    {% if event.exchange_date %}<div><dt>Gift exchange</dt><dd>{{ event.exchange_date }}</dd></div>{% endif %}
+  </dl>
+  {% if event.note %}<p class="note">{{ event.note }}</p>{% endif %}
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/draw.js') }}" defer></script>{% endblock %}

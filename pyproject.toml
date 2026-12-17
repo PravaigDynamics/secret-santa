@@ -1,0 +1,25 @@
+[project]
+name = "pravaig-secret-santa"
+version = "1.0.0"
+description = "Company Secret Santa draw with email code sign-in"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi==0.115.6",
+    "starlette==0.41.3",
+    "jinja2==3.1.6",
+    "sqlalchemy==2.0.36",
+    "psycopg[binary]==3.2.3",
+    "pydantic==2.13.5",
+    "pydantic-settings==2.6.1",
+    "itsdangerous==2.2.0",
+    "python-multipart==0.0.32",
+    "httpx==0.28.1",
+]
+
+[tool.vercel]
+entrypoint = "app.asgi:app"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+filterwarnings = ["ignore::DeprecationWarning"]

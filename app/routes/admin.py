@@ -1,0 +1,133 @@
+"""Organiser routes."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import RedirectResponse, Response
+from sqlalchemy.orm import Session
+
+from app import services
+from app.config import Settings
+from app.deps import flash, get_db, get_settings_dep, render, require_admin
+from app.security import verify_csrf
+
+router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
+
+
+def _back() -> RedirectResponse:
+    return RedirectResponse("/admin", status_code=303)
+
+
+@router.get("")
+def dashboard(
+    request: Request, db: Session = Depends(get_db), settings: Settings = Depends(get_settings_dep)
+) -> Response:
+    return render(
+        request,
+        "admin/dashboard.html",
+        share_url=settings.public_url or str(request.base_url),
+        event=services.get_event(db),
+        participants=services.list_participants(db),
+        exclusions=services.list_exclusions(db),
+        status=services.draw_status(db),
+    )
+
+
+@router.post("/event")
+def save_event(
+    request: Request,
+    title: str = Form(""),
+    budget: str = Form(""),
+    exchange_date: str = Form(""),
+    note: str = Form(""),
+    csrf: str = Form(""),
+    db: Session = Depends(get_db),
+) -> Response:
+    verify_csrf(request, csrf)
+    services.update_event(db, title=title, budget=budget, exchange_date=exchange_date, note=note)
+    flash(request, "Event details saved.", "success")
+    return _back()
+
+
+@router.post("/participants")
+def import_participants(
+    request: Request,
+    entries: str = Form(""),
+    csrf: str = Form(""),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    verify_csrf(request, csrf)
+    result = services.add_participants(db, settings, entries)
+    if result.added:
+        flash(request, f"Added {len(result.added)} people.", "success")
+    for line in result.skipped[:10]:
+        flash(request, f"Skipped {line}", "error")
+    if len(result.skipped) > 10:
+        flash(request, f"...and {len(result.skipped) - 10} more lines skipped.", "error")
+    if not result.added and not result.skipped:
+        flash(request, "Nothing to add. Paste one person per line.", "error")
+    return _back()
+
+
+@router.post("/participants/{participant_id}/delete")
+def remove_participant(
+    request: Request, participant_id: int, csrf: str = Form(""), db: Session = Depends(get_db)
+) -> Response:
+    verify_csrf(request, csrf)
+    services.delete_participant(db, participant_id)
+    flash(request, "Participant removed.", "success")
+    return _back()
+
+
+@router.post("/exclusions")
+def create_exclusion(
+    request: Request,
+    person_a: int = Form(...),
+    person_b: int = Form(...),
+    csrf: str = Form(""),
+    db: Session = Depends(get_db),
+) -> Response:
+    verify_csrf(request, csrf)
+    services.add_exclusion(db, person_a, person_b)
+    flash(request, "Exclusion added.", "success")
+    return _back()
+
+
+@router.post("/exclusions/{exclusion_id}/delete")
+def remove_exclusion(
+    request: Request, exclusion_id: int, csrf: str = Form(""), db: Session = Depends(get_db)
+) -> Response:
+    verify_csrf(request, csrf)
+    services.delete_exclusion(db, exclusion_id)
+    flash(request, "Exclusion removed.", "success")
+    return _back()
+
+
+@router.post("/lock")
+def lock(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)) -> Response:
+    verify_csrf(request, csrf)
+    count = services.lock_and_generate(db)
+    flash(request, f"Draw locked. {count} pairs generated. Share the link now.", "success")
+    return _back()
+
+
+@router.post("/reset")
+def reset(
+    request: Request, confirm: str = Form(""), csrf: str = Form(""), db: Session = Depends(get_db)
+) -> Response:
+    verify_csrf(request, csrf)
+    services.reset_draw(db, force=confirm.strip().upper() == "RESET")
+    flash(request, "Draw reset. You can edit the list and lock again.", "success")
+    return _back()
+
+
+@router.post("/wipe")
+def wipe(request: Request, confirm: str = Form(""), csrf: str = Form(""), db: Session = Depends(get_db)) -> Response:
+    verify_csrf(request, csrf)
+    if confirm.strip().upper() != "WIPE":
+        flash(request, "Type WIPE to confirm deleting everything.", "error")
+        return _back()
+    services.wipe_everything(db)
+    flash(request, "All participants, exclusions and pairs were deleted.", "success")
+    return _back()

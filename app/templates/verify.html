@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Enter code | {{ app_name }}{% endblock %}
+{% block content %}
+<section class="card card-narrow">
+  <p class="eyebrow">Check your inbox</p>
+  <h1>Enter your code</h1>
+  <p class="muted">We sent a 6-digit code to <strong class="nowrap">{{ email }}</strong>. It can take a minute, and it may land in Junk.</p>
+
+  {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+
+  <form method="post" action="/verify" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label for="code">6-digit code</label>
+    <input id="code" name="code" class="code-input" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7"
+           autocomplete="one-time-code" required autofocus placeholder="000000">
+    <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+  </form>
+
+  <div class="row-between small">
+    <a href="/login">Use a different email</a>
+    <form method="post" action="/verify/resend">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button type="submit" class="link-button">Send a new code</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

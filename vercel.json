@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app/asgi.py": {
+      "maxDuration": 30,
+      "excludeFiles": "{tests/**,data/**,demo-people.csv,requirements-dev.txt,README.md}"
+    }
+  }
+}
