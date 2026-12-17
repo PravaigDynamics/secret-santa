@@ -33,7 +33,32 @@ def test_parse_formats():
         ("Rahul V", "rahul@pravaig.com"),
         ("Das Arjun", "arjun@pravaig.com"),
     ]
-    assert parsed[5:] == ["just-text", "noname@pravaig.com", "Two Emails, a@pravaig.com, b@pravaig.com"]
+    assert parsed[5:] == ["just-text", ("Noname", "noname@pravaig.com"), "Two Emails, a@pravaig.com, b@pravaig.com"]
+
+
+def test_parse_email_only_lines():
+    parsed = parse_participant_lines(
+        "kavya.narayanan@pravaig.com\n"
+        "Sirisha.MV@pravaig.com\n"
+        "kenith.anthony@pravaig.com abhilash@pravaig.com, giritharan.m@pravaig.com\n"
+        "rahul_k2@pravaig.com\n"
+    )
+    assert parsed == [
+        ("Kavya Narayanan", "kavya.narayanan@pravaig.com"),
+        ("Sirisha MV", "sirisha.mv@pravaig.com"),
+        ("Kenith Anthony", "kenith.anthony@pravaig.com"),
+        ("Abhilash", "abhilash@pravaig.com"),
+        ("Giritharan M", "giritharan.m@pravaig.com"),
+        ("Rahul K", "rahul_k2@pravaig.com"),
+    ]
+
+
+def test_import_email_only_list_twice_adds_once(admin):
+    text = "kavya.narayanan@pravaig.com\nkenith.anthony@pravaig.com\nabhilash@pravaig.com"
+    assert "Added 3 people" in admin_post(admin, "/admin/participants", entries=text).text
+    r = admin_post(admin, "/admin/participants", entries=text)
+    assert "already on the list" in r.text and "Players (8)" in r.text
+    assert "Kavya Narayanan" in r.text and "Kenith Anthony" in r.text
 
 
 def test_import_skips_bad_lines_and_duplicates(admin):

@@ -64,7 +64,7 @@
     {% if status.locked %}
     <p class="muted">The draw is locked. Reset it below to change the list.</p>
     {% else %}
-    <p class="muted small">One person per line: <code>Name, email</code>. You can paste straight from Excel. Only {{ domain_suffix }} addresses are accepted.</p>
+    <p class="muted small">One person per line: <code>Name, email</code>, or just the email and the name is filled in for you. You can paste straight from Excel. Only {{ domain_suffix }} addresses are accepted.</p>
     <form method="post" action="/admin/participants" class="form">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
       <textarea name="entries" rows="6" placeholder="Anita Rao, anita.rao{{ domain_suffix }}&#10;Karthik S, karthik.s{{ domain_suffix }}" required></textarea>

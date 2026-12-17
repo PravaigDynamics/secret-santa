@@ -108,9 +108,18 @@ class ImportResult:
     skipped: list[str] = field(default_factory=list)
 
 
-def parse_participant_lines(text: str) -> list[tuple[str, str] | str]:
-    """Parse lines like 'Name, email', 'Name <email>', 'email, Name' or 'Name<TAB>email'.
+def name_from_email(email: str) -> str:
+    """kavya.narayanan@x -> 'Kavya Narayanan', sirisha.mv@x -> 'Sirisha MV'."""
+    local = email.split("@", 1)[0]
+    parts = [p for p in re.split(r"[._\-+]+", re.sub(r"\d+", " ", local)) if p.strip()]
+    words = [p.upper() if len(p) <= 2 else p.capitalize() for p in (w.strip() for w in parts)]
+    return " ".join(words) or local
 
+
+def parse_participant_lines(text: str) -> list[tuple[str, str] | str]:
+    """Parse lines like 'Name, email', 'Name <email>', 'email, Name', 'Name<TAB>email' or just 'email'.
+
+    A line holding only emails (one or several) adds each, with the name taken from the email.
     Returns (name, email) tuples, or the raw line when it cannot be parsed.
     """
     parsed: list[tuple[str, str] | str] = []
@@ -119,17 +128,19 @@ def parse_participant_lines(text: str) -> list[tuple[str, str] | str]:
         if not line:
             continue
         matches = EMAIL_RE.findall(line)
-        if len(matches) != 1:
+        rest = line
+        for m in matches:
+            rest = rest.replace(m, " ")
+        rest = re.sub(r"[<>,;\t|\"]+", " ", rest)
+        name = re.sub(r"\s+", " ", rest).strip()
+        if not matches:
             parsed.append(line)
-            continue
-        email = normalise_email(matches[0])
-        name = line.replace(matches[0], " ")
-        name = re.sub(r"[<>,;\t|\"]+", " ", name)
-        name = re.sub(r"\s+", " ", name).strip()
-        if not name:
-            parsed.append(line)
-            continue
-        parsed.append((name[:120], email))
+        elif not name:
+            parsed.extend((name_from_email(normalise_email(m))[:120], normalise_email(m)) for m in matches)
+        elif len(matches) == 1:
+            parsed.append((name[:120], normalise_email(matches[0])))
+        else:
+            parsed.append(line)  # a name with several emails is ambiguous
     return parsed
 
 
