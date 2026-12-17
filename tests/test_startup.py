@@ -61,7 +61,7 @@ def test_database_missing(monkeypatch, tmp_path):
 def test_console_email_refused_on_vercel(monkeypatch, tmp_path):
     url = os.environ.get("TEST_POSTGRES_URL") or "postgresql+psycopg://nobody@127.0.0.1:1/none"
     r = _boot(monkeypatch, tmp_path, SANTA_SECRET_KEY="k" * 40, DATABASE_URL=url).get("/")
-    assert r.status_code == 503 and "SANTA_EMAIL_BACKEND must be set to brevo" in r.text
+    assert r.status_code == 503 and "BREVO_API_KEY is not set" in r.text
 
 
 def test_brevo_key_missing(monkeypatch, tmp_path):

@@ -46,7 +46,7 @@ def create_app(settings: Settings | None = None, email_sender: EmailSender | Non
     except ValueError as exc:
         raise ConfigurationError(str(exc)) from exc
     if os.environ.get("VERCEL") and isinstance(sender, ConsoleEmailSender):
-        raise ConfigurationError("SANTA_EMAIL_BACKEND must be set to brevo on Vercel, otherwise nobody receives a code.")
+        raise ConfigurationError("BREVO_API_KEY is not set. Add it under Settings, Environment Variables, otherwise nobody receives a sign-in code.")
 
     database = Database(settings.database_url)
     try:
