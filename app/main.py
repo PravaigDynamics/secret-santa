@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -13,7 +14,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.config import Settings, get_settings
 from app.db import Database
 from app.deps import LoginRequired, flash, render
-from app.emailer import EmailSender, build_sender
+from app.emailer import ConsoleEmailSender, EmailSender, build_sender
 from app.logging_config import configure_logging
 from app.routes import admin, public
 from app.services import ServiceError
@@ -28,17 +29,38 @@ _FALLBACK_ERROR_HTML = (
 )
 
 
+class ConfigurationError(RuntimeError):
+    """Startup problem with a message safe to show the organiser."""
+
+
 def create_app(settings: Settings | None = None, email_sender: EmailSender | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
+    if os.environ.get("VERCEL") and settings.is_sqlite:
+        raise ConfigurationError(
+            "DATABASE_URL is not set. In Vercel open Storage, create a Neon Postgres database and connect it to this project."
+        )
+    try:
+        sender = email_sender or build_sender(settings)
+    except ValueError as exc:
+        raise ConfigurationError(str(exc)) from exc
+    if os.environ.get("VERCEL") and isinstance(sender, ConsoleEmailSender):
+        raise ConfigurationError("SANTA_EMAIL_BACKEND must be set to brevo on Vercel, otherwise nobody receives a code.")
+
     database = Database(settings.database_url)
-    database.create_all()
+    try:
+        database.create_all()
+    except Exception as exc:
+        logger.exception("Database setup failed")
+        raise ConfigurationError(
+            "Could not connect to the database. Check that the Neon database is connected to this project."
+        ) from exc
 
     app = FastAPI(title=settings.app_name, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.database = database
-    app.state.email_sender = email_sender or build_sender(settings)
+    app.state.email_sender = sender
 
     app.add_middleware(
         SessionMiddleware,
