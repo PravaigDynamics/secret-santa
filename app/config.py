@@ -9,10 +9,12 @@ the prefix so a Vercel + Neon project works with no renaming:
 
 from __future__ import annotations
 
+import hashlib
+import os
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,7 +29,10 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("SANTA_PUBLIC_URL", "VERCEL_PROJECT_PRODUCTION_URL"),
         description="Link shown to the organiser for sharing.",
     )
-    secret_key: str = Field(min_length=32, description="Signs sessions and hashes login codes.")
+    secret_key: str = Field(
+        default="",
+        description="Signs sessions and hashes login codes. If unset with Postgres, derived from DATABASE_URL.",
+    )
     database_url: str = Field(
         default="sqlite:///./data/santa.db",
         validation_alias=AliasChoices("SANTA_DATABASE_URL", "DATABASE_URL", "POSTGRES_URL"),
@@ -44,11 +49,11 @@ class Settings(BaseSettings):
     otp_resend_seconds: int = Field(default=60, ge=0)
     otp_hourly_limit: int = Field(default=5, ge=1)
 
-    session_https_only: bool = False
+    session_https_only: bool = Field(default_factory=lambda: bool(os.environ.get("VERCEL")))
     session_max_age_hours: int = Field(default=72, ge=1)
 
-    email_backend: Literal["console", "smtp", "brevo"] = "console"
-    email_from_address: str = ""
+    email_backend: Literal["console", "smtp", "brevo"] | None = None  # None: brevo if a key is set, else console
+    email_from_address: str = "giritharan.m@pravaig.com"
     email_from_name: str = "Pravaig Secret Santa"
     brevo_api_key: str = Field(default="", validation_alias=AliasChoices("SANTA_BREVO_API_KEY", "BREVO_API_KEY"))
     email_timeout_seconds: int = 15
@@ -71,6 +76,23 @@ class Settings(BaseSettings):
             if value.startswith(prefix):
                 return "postgresql+psycopg://" + value[len(prefix) :]
         return value
+
+    @model_validator(mode="after")
+    def _fill_defaults(self) -> Settings:
+        if self.email_backend is None:
+            self.email_backend = "brevo" if self.brevo_api_key else "console"
+        if not self.secret_key and not self.is_sqlite:
+            # The database URL already contains a password nobody else has, so a key
+            # derived from it is just as private. Changing the URL signs everyone out.
+            self.secret_key = hashlib.sha256(f"secret-santa-session:{self.database_url}".encode()).hexdigest()
+        if not self.secret_key and self.is_sqlite and os.environ.get("VERCEL"):
+            raise ValueError(
+                "DATABASE_URL is not set. In Vercel open Storage, create a Neon Postgres database "
+                "and connect it to this project"
+            )
+        if len(self.secret_key) < 32:
+            raise ValueError("SANTA_SECRET_KEY must be set to at least 32 characters")
+        return self
 
     @field_validator("public_url")
     @classmethod

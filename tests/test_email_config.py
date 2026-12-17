@@ -55,11 +55,45 @@ def test_brevo_requires_key_and_sender():
     with pytest.raises(ValueError):
         build_sender(Settings(**BASE, email_backend="brevo", email_from_address="a@b.com"))
     with pytest.raises(ValueError):
-        build_sender(Settings(**BASE, email_backend="brevo", brevo_api_key="k"))
+        build_sender(Settings(**BASE, email_backend="brevo", brevo_api_key="k", email_from_address=""))
 
 
-def test_console_is_default():
+def test_console_is_default_without_key(monkeypatch):
+    monkeypatch.delenv("BREVO_API_KEY", raising=False)
     assert isinstance(build_sender(Settings(**BASE)), ConsoleEmailSender)
+
+
+def test_brevo_chosen_automatically_when_key_present(monkeypatch):
+    monkeypatch.delenv("SANTA_EMAIL_BACKEND", raising=False)
+    s = Settings(**BASE, brevo_api_key="k")
+    assert s.email_backend == "brevo" and isinstance(build_sender(s), BrevoEmailSender)
+
+
+def test_secret_derived_from_postgres_url_and_stable():
+    a = Settings(_env_file=None, database_url="postgres://u:p@h/db")
+    b = Settings(_env_file=None, database_url="postgres://u:p@h/db")
+    c = Settings(_env_file=None, database_url="postgres://u:other@h/db")
+    assert a.secret_key == b.secret_key != c.secret_key and len(a.secret_key) == 64
+    assert "p@h" not in a.secret_key
+
+
+def test_explicit_secret_wins_and_short_one_fails():
+    assert Settings(_env_file=None, database_url="postgres://u:p@h/db", secret_key="z" * 40).secret_key == "z" * 40
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, database_url="postgres://u:p@h/db", secret_key="short")
+
+
+def test_sqlite_still_requires_secret(monkeypatch):
+    monkeypatch.delenv("SANTA_SECRET_KEY", raising=False)
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, database_url="sqlite:///x.db")
+
+
+def test_https_cookies_on_by_default_on_vercel(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    assert Settings(**BASE).session_https_only is True
+    monkeypatch.delenv("VERCEL")
+    assert Settings(**BASE).session_https_only is False
 
 
 def test_default_admins_are_exactly_giritharan_and_sirisha(monkeypatch):

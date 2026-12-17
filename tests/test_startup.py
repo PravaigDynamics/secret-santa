@@ -36,9 +36,21 @@ def _clear_cache():
     config.get_settings.cache_clear()
 
 
-def test_nothing_set(monkeypatch, tmp_path):
+def test_nothing_set_points_at_database(monkeypatch, tmp_path):
     r = _boot(monkeypatch, tmp_path).get("/")
-    assert r.status_code == 503 and "SANTA_SECRET_KEY is not set" in r.text
+    assert r.status_code == 503 and "DATABASE_URL is not set" in r.text
+
+
+def test_only_database_and_brevo_key_needed(monkeypatch, tmp_path):
+    """The minimal Vercel setup: Neon adds DATABASE_URL, the organiser adds BREVO_API_KEY."""
+    url = os.environ.get("TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("needs TEST_POSTGRES_URL")
+    c = _boot(monkeypatch, tmp_path, DATABASE_URL=url.replace("postgresql+psycopg://", "postgres://"), BREVO_API_KEY="x")
+    assert "Find out who you are gifting" in c.get("/login").text
+    s = config.get_settings()
+    assert s.email_backend == "brevo" and s.session_https_only is True and len(s.secret_key) == 64
+    assert s.email_from_address == "giritharan.m@pravaig.com"
 
 
 def test_database_missing(monkeypatch, tmp_path):

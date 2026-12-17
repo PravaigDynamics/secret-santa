@@ -30,7 +30,10 @@ def _describe(exc: Exception) -> list[str]:
     if isinstance(exc, ValidationError):
         problems = []
         for err in exc.errors():
-            field = str(err["loc"][0]) if err["loc"] else "setting"
+            if not err["loc"]:  # whole-settings check: message is written for the organiser
+                problems.append(str(err["msg"]).removeprefix("Value error, ").rstrip(".") + ".")
+                continue
+            field = str(err["loc"][0])
             name = ENV_NAMES.get(field, f"SANTA_{field.upper()}")
             if err["type"] == "missing":
                 problems.append(f"{name} is not set.")
