@@ -24,6 +24,14 @@ def codes_match(secret_key: str, email: str, code: str, expected_hash: str) -> b
     return hmac.compare_digest(hash_code(secret_key, email, code), expected_hash)
 
 
+def new_device_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 def csrf_token(request: Request) -> str:
     token = request.session.get(CSRF_SESSION_KEY)
     if not token:

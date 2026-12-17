@@ -41,12 +41,12 @@ def create_app(settings: Settings | None = None, email_sender: EmailSender | Non
         raise ConfigurationError(
             "DATABASE_URL is not set. In Vercel open Storage, create a Neon Postgres database and connect it to this project."
         )
+    # Sign-in uses the group passcode, so email is optional and never blocks startup.
     try:
         sender = email_sender or build_sender(settings)
-    except ValueError as exc:
-        raise ConfigurationError(str(exc)) from exc
-    if os.environ.get("VERCEL") and isinstance(sender, ConsoleEmailSender):
-        raise ConfigurationError("BREVO_API_KEY is not set. Add it under Settings, Environment Variables, otherwise nobody receives a sign-in code.")
+    except ValueError:
+        logger.warning("Email backend not configured, using console")
+        sender = ConsoleEmailSender()
 
     database = Database(settings.database_url)
     try:

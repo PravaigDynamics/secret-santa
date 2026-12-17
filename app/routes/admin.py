@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app import services
 from app.config import Settings
-from app.deps import flash, get_db, get_settings_dep, render, require_admin
+from app.deps import flash, get_db, get_settings_dep, render, require_admin  # noqa: F401
 from app.security import verify_csrf
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
@@ -25,7 +25,10 @@ def dashboard(
     return render(
         request,
         "admin/dashboard.html",
-        share_url=settings.public_url or str(request.base_url),
+        share_url=settings.public_url or str(request.base_url).rstrip("/"),
+        passcode=services.get_passcode(db),
+        signed_in=services.signed_in_emails(db),
+        organisers=sorted(settings.admin_email_set),
         event=services.get_event(db),
         participants=services.list_participants(db),
         exclusions=services.list_exclusions(db),
@@ -46,6 +49,33 @@ def save_event(
     verify_csrf(request, csrf)
     services.update_event(db, title=title, budget=budget, exchange_date=exchange_date, note=note)
     flash(request, "Event details saved.", "success")
+    return _back()
+
+
+@router.post("/passcode")
+def save_passcode(
+    request: Request, passcode: str = Form(""), csrf: str = Form(""), db: Session = Depends(get_db)
+) -> Response:
+    verify_csrf(request, csrf)
+    value = services.set_passcode(db, passcode)
+    flash(request, "Passcode saved." if value else "Passcode cleared. Only organisers can sign in now.", "success")
+    return _back()
+
+
+@router.post("/devices/reset")
+def reset_device(
+    request: Request,
+    email: str = Form(""),
+    csrf: str = Form(""),
+    db: Session = Depends(get_db),
+    me: str = Depends(require_admin),
+) -> Response:
+    verify_csrf(request, csrf)
+    if email.strip().lower() == me:
+        flash(request, "You cannot reset your own sign-in while using it. Ask the other organiser.", "error")
+        return _back()
+    services.reset_device(db, email)
+    flash(request, f"{email} can now sign in again on a new device.", "success")
     return _back()
 
 
@@ -123,11 +153,17 @@ def reset(
 
 
 @router.post("/wipe")
-def wipe(request: Request, confirm: str = Form(""), csrf: str = Form(""), db: Session = Depends(get_db)) -> Response:
+def wipe(
+    request: Request,
+    confirm: str = Form(""),
+    csrf: str = Form(""),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
     verify_csrf(request, csrf)
     if confirm.strip().upper() != "WIPE":
         flash(request, "Type WIPE to confirm deleting everything.", "error")
         return _back()
-    services.wipe_everything(db)
+    services.wipe_everything(db, keep_signed_in=settings.admin_email_set)
     flash(request, "All participants, exclusions and pairs were deleted.", "success")
     return _back()

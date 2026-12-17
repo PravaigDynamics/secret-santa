@@ -85,23 +85,24 @@ def csrf_from(html: str) -> str:
     return match.group(1)
 
 
-def last_code(outbox: ConsoleEmailSender, email: str) -> str:
-    for message in reversed(outbox.outbox):
-        if message.to == email:
-            return re.search(r"code is (\d{6})", message.text).group(1)
-    raise AssertionError(f"no code sent to {email}")
+PASSCODE = "Jingle 2026"
 
 
-def request_code(client: TestClient, email: str):
+def sign_in(client: TestClient, _outbox=None, email: str = "", passcode: str = PASSCODE, expect_ok: bool = True):
     page = client.get("/login")
-    return client.post("/login", data={"email": email, "csrf": csrf_from(page.text)})
+    r = client.post("/login", data={"email": email, "passcode": passcode, "csrf": csrf_from(page.text)})
+    if expect_ok:
+        assert r.status_code == 200 and "/login" not in str(r.url), r.text[:2000]
+    return r
 
 
-def sign_in(client: TestClient, outbox: ConsoleEmailSender, email: str) -> None:
-    r = request_code(client, email)
-    assert r.status_code == 200 and "Enter your code" in r.text, r.text
-    r = client.post("/verify", data={"code": last_code(outbox, email.strip().lower()), "csrf": csrf_from(r.text)})
-    assert r.status_code == 200, r.text
+def player(app, admin_client: TestClient, email: str) -> TestClient:
+    """A signed-in client for email; reuses the organiser's own device for the organiser."""
+    if email == ADMIN:
+        return admin_client
+    c = new_client(app)
+    sign_in(c, None, email)
+    return c
 
 
 def admin_post(client: TestClient, path: str, **data):
@@ -115,8 +116,9 @@ def draw(client: TestClient):
 
 @pytest.fixture
 def admin(client, outbox):
-    """Client signed in as the organiser, with the 5 demo people added."""
-    sign_in(client, outbox, ADMIN)
+    """Organiser client (device claimed), passcode set, 5 demo people added."""
+    sign_in(client, outbox, ADMIN, passcode="")
+    assert "Passcode saved" in admin_post(client, "/admin/passcode", passcode=PASSCODE).text
     r = admin_post(client, "/admin/participants", entries="\n".join(f"{n}, {e}" for n, e in DEMO))
     assert "Added 5 people" in r.text
     return client

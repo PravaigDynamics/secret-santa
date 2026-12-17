@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app import services
-from tests.conftest import DEMO, admin_post, csrf_from, draw, new_client, sign_in
+from tests.conftest import DEMO, admin_post, csrf_from, draw, new_client, player, sign_in
 
 
 def _chain_is_single_loop(gives_to: dict[str, str]) -> bool:
@@ -40,8 +40,7 @@ def test_full_demo_round(admin, app, outbox):
     names = {e: n for n, e in DEMO}
     gives_to: dict[str, str] = {}
     for _name, email in DEMO:
-        c = new_client(app)
-        sign_in(c, outbox, email)
+        c = player(app, admin, email)
         assert "Draw my person" in c.get("/draw").text
         r = draw(c)
         assert r.status_code == 200
@@ -51,9 +50,8 @@ def test_full_demo_round(admin, app, outbox):
         # Drawing again, reloading, or signing in on another device shows the same person.
         assert draw(c).json()["receiver"] == receiver
         assert receiver in c.get("/draw").text
-        other_device = new_client(app)
-        sign_in(other_device, outbox, email)
-        assert receiver in other_device.get("/draw").text
+        # Nobody else can open this person's result from another device.
+        assert "already signed in" in sign_in(new_client(app), None, email, expect_ok=False).text
 
     assert sorted(gives_to.values()) == sorted(names.values())
     assert all(gives_to[gives_to[g]] != g for g in gives_to), "two people swapped"
@@ -70,12 +68,11 @@ def test_exclusion_respected_end_to_end(admin, app, outbox):
     admin_post(admin, "/admin/exclusions", person_a=ids["Giritharan M"], person_b=ids["Monika B"])
     admin_post(admin, "/admin/lock")
     for email, banned in ((DEMO[0][1], "Monika B"), (DEMO[1][1], "Giritharan M")):
-        c = new_client(app)
-        sign_in(c, outbox, email)
-        assert draw(c).json()["receiver"] != banned
+        assert draw(player(app, admin, email)).json()["receiver"] != banned
 
 
 def test_forty_people_service_level(app, db, settings):
+    services.set_passcode(db, "jingle 2026")
     lines = "\n".join(f"Person {i:02d}, person{i:02d}@pravaig.com" for i in range(40))
     assert len(services.add_participants(db, settings, lines).added) == 40
     people = services.list_participants(db)

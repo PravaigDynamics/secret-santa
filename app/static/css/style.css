@@ -223,3 +223,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* Passcode and sharing */
+.section-gap { margin-top: var(--space-6); }
+.inline-form { display: inline; margin-left: var(--space-2); }
+.share-message { font-family: var(--font-body); font-size: 14px; background: var(--cream); margin-top: var(--space-2); }

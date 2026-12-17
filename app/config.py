@@ -50,7 +50,8 @@ class Settings(BaseSettings):
     otp_hourly_limit: int = Field(default=5, ge=1)
 
     session_https_only: bool = Field(default_factory=lambda: bool(os.environ.get("VERCEL")))
-    session_max_age_hours: int = Field(default=72, ge=1)
+    # Long-lived: the cookie also holds the device lock, so it must outlast the event.
+    session_max_age_hours: int = Field(default=24 * 60, ge=1)
 
     email_backend: Literal["console", "smtp", "brevo"] | None = None  # None: brevo if a key is set, else console
     email_from_address: str = "giritharan.m@pravaig.com"

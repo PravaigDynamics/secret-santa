@@ -32,6 +32,31 @@
       <textarea id="note" name="note" rows="2" maxlength="1000">{{ event.note }}</textarea>
       <button class="btn btn-secondary" type="submit">Save details</button>
     </form>
+
+    <h2 class="section-gap">Group passcode</h2>
+    <p class="muted small">Everyone signs in with their email plus this passcode. Share it only in the Secret Santa group, together with the link.</p>
+    <form method="post" action="/admin/passcode" class="form form-inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <input name="passcode" value="{{ passcode }}" placeholder="e.g. jingle2026" maxlength="60" autocomplete="off" aria-label="Group passcode">
+      <button class="btn btn-secondary" type="submit">Save passcode</button>
+    </form>
+    <ul class="list">
+      {% for o in organisers %}
+      <li>
+        <span>Organiser: {{ o }}</span>
+        {% if o in signed_in %}
+          {% if o == user_email %}<span class="badge badge-live">This device</span>
+          {% else %}
+          <form method="post" action="/admin/devices/reset">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="email" value="{{ o }}">
+            <button class="link-button danger" type="submit">Reset device</button>
+          </form>
+          {% endif %}
+        {% else %}<span class="badge badge-draft">Not signed in yet</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
   </section>
 
   <section class="card">
@@ -56,12 +81,24 @@
     {% if participants %}
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Name</th><th>Email</th><th>Drawn</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Signed in</th><th>Drawn</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
         {% for p in participants %}
           <tr>
             <td>{{ p.name }}</td>
             <td class="muted">{{ p.email }}</td>
+            <td>
+              {% if p.email in signed_in %}
+                <span class="badge badge-live">Signed in</span>
+                {% if p.email != user_email %}
+                <form method="post" action="/admin/devices/reset" class="inline-form">
+                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                  <input type="hidden" name="email" value="{{ p.email }}">
+                  <button class="link-button danger" type="submit" aria-label="Reset device for {{ p.name }}">Reset</button>
+                </form>
+                {% endif %}
+              {% else %}<span class="badge badge-draft">No</span>{% endif %}
+            </td>
             <td>{% if p.revealed_at %}<span class="badge badge-live">Yes</span>{% else %}<span class="badge badge-draft">Not yet</span>{% endif %}</td>
             <td class="align-right">
               {% if not status.locked %}
@@ -116,11 +153,17 @@
   <section class="card">
     <h2>4. Lock and open the draw</h2>
     {% if status.locked %}
-    <p>The draw is open. Share this link with everyone:</p>
+    <p>The draw is open. Copy this message into the group:</p>
+    <textarea class="share-message" rows="8" readonly data-share-text>Secret Santa draw is open!
+Link: {{ share_url }}
+Passcode: {{ passcode }}
+Sign in with your Pravaig email on your own phone or laptop, click "Draw my person" and keep it secret.{% if event.budget %}
+Budget: {{ event.budget }}{% endif %}{% if event.exchange_date %}
+Gift exchange: {{ event.exchange_date }}{% endif %}</textarea>
     <div class="share">
-      <code data-share-link>{{ share_url }}</code>
-      <button class="btn btn-secondary" type="button" data-copy>Copy link</button>
+      <button class="btn btn-secondary" type="button" data-copy>Copy message</button>
     </div>
+    <p class="muted small">If someone says their email is "already signed in on another device", use Reset next to their name in the Players table.</p>
     <details class="danger-zone">
       <summary>Reset the draw</summary>
       <p class="muted small">Deletes all pairs so you can edit the list and lock again. If anyone has already drawn, type RESET to confirm, and let them know their name changed.</p>
@@ -134,9 +177,10 @@
     <p class="muted small">This creates every pair at once in a single loop across the whole group. Nobody gets themselves, nobody just swaps with one person, and every exclusion is respected. After locking, the list cannot be edited.</p>
     <form method="post" action="/admin/lock">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      <button class="btn btn-primary" type="submit" {% if status.total < 3 %}disabled{% endif %}>Lock and generate pairs</button>
+      <button class="btn btn-primary" type="submit" {% if status.total < 3 or not passcode %}disabled{% endif %}>Lock and generate pairs</button>
     </form>
     {% if status.total < 3 %}<p class="muted small">Add at least 3 people first.</p>{% endif %}
+    {% if not passcode %}<p class="muted small">Set the group passcode first (section 1).</p>{% endif %}
     {% endif %}
 
     <details class="danger-zone">
@@ -156,11 +200,16 @@
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-copy]");
     if (!btn) return;
-    const text = document.querySelector("[data-share-link]").textContent.trim();
-    navigator.clipboard.writeText(text).then(() => {
+    const box = document.querySelector("[data-share-text]");
+    const done = () => {
       btn.textContent = "Copied";
-      setTimeout(() => (btn.textContent = "Copy link"), 1800);
-    });
+      setTimeout(() => (btn.textContent = "Copy message"), 1800);
+    };
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(box.value).then(done, () => { box.select(); document.execCommand("copy"); done(); });
+    } else {
+      box.select(); document.execCommand("copy"); done();
+    }
   });
 </script>
 {% endblock %}

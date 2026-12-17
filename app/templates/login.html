@@ -4,7 +4,7 @@
 <section class="card card-narrow">
   <p class="eyebrow">{{ event.title }}</p>
   <h1>Find out who you are gifting</h1>
-  <p class="muted">Enter your work email. We will send you a 6-digit code to sign in.</p>
+  <p class="muted">Sign in with your work email and the passcode the organiser shared in the group.</p>
 
   {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
 
@@ -13,8 +13,12 @@
     <label for="email">Work email</label>
     <input id="email" name="email" type="email" required autocomplete="email" autofocus
            placeholder="firstname{{ domain_suffix }}" value="{{ email or '' }}">
-    <button type="submit" class="btn btn-primary btn-block">Send my code</button>
+    <label for="passcode">Group passcode</label>
+    <input id="passcode" name="passcode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+           placeholder="{{ 'From the organiser' if passcode_open else 'Organisers can leave this empty for now' }}">
+    <button type="submit" class="btn btn-primary btn-block">Sign in</button>
   </form>
+  <p class="muted small">Use your own email on your own phone or laptop. Each email can be used on one device only.</p>
 
   {% if event.budget or event.exchange_date %}
   <dl class="facts">

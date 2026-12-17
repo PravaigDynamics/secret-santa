@@ -79,7 +79,36 @@ class Exclusion(Base):
     )
 
 
+class AccessConfig(Base):
+    """Single row holding the group passcode the organiser shares with the link."""
+
+    __tablename__ = "access_config"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    passcode: Mapped[str] = mapped_column(String(60), default="")
+
+
+class DeviceClaim(Base):
+    """Binds an email to the first device that signed in with it."""
+
+    __tablename__ = "device_claim"
+
+    email: Mapped[str] = mapped_column(String(254), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LoginFailure(Base):
+    __tablename__ = "login_failure"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 class LoginCode(Base):
+    """Email sign-in codes. Kept for the optional email mode; unused in passcode mode."""
+
     __tablename__ = "login_code"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

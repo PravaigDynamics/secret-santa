@@ -12,17 +12,16 @@ from app import services
 from app.config import Settings
 from app.deps import (
     SESSION_EMAIL_KEY,
-    SESSION_PENDING_KEY,
     current_email,
+    device_tokens,
     flash,
     get_db,
-    get_sender,
     get_settings_dep,
     is_admin,
     optional_participant,
+    remember_device,
     render,
 )
-from app.emailer import EmailSender
 from app.models import Participant
 from app.security import verify_csrf
 
@@ -44,86 +43,54 @@ def healthz() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _login_page(request: Request, db: Session, status_code: int = 200, **ctx):  # type: ignore[no-untyped-def]
+    return render(
+        request,
+        "login.html",
+        status_code=status_code,
+        event=services.get_event(db),
+        passcode_open=bool(services.get_passcode(db)),
+        **ctx,
+    )
+
+
 @router.get("/login")
 def login_page(request: Request, db: Session = Depends(get_db)) -> Response:
     if current_email(request):
         return _redirect("/draw")
-    return render(request, "login.html", event=services.get_event(db))
+    return _login_page(request, db)
 
 
 @router.post("/login")
 def login_submit(
     request: Request,
-    email: str = Form(...),
-    csrf: str = Form(""),
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings_dep),
-    sender: EmailSender = Depends(get_sender),
-) -> Response:
-    verify_csrf(request, csrf)
-    try:
-        normalised = services.request_login_code(db, settings, sender, email)
-    except services.ServiceError as exc:
-        return render(request, "login.html", status_code=400, event=services.get_event(db), error=str(exc), email=email)
-    request.session[SESSION_PENDING_KEY] = normalised
-    return _redirect("/verify")
-
-
-@router.get("/verify")
-def verify_page(request: Request) -> Response:
-    pending = request.session.get(SESSION_PENDING_KEY)
-    if not pending:
-        return _redirect("/login")
-    return render(request, "verify.html", email=pending)
-
-
-@router.post("/verify")
-def verify_submit(
-    request: Request,
-    code: str = Form(...),
+    email: str = Form(""),
+    passcode: str = Form(""),
     csrf: str = Form(""),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings_dep),
 ) -> Response:
     verify_csrf(request, csrf)
-    pending = request.session.get(SESSION_PENDING_KEY)
-    if not pending:
-        return _redirect("/login")
     try:
-        email = services.verify_login_code(db, settings, pending, code)
+        normalised, token = services.sign_in_with_passcode(db, settings, email, passcode, device_tokens(request))
     except services.ServiceError as exc:
-        return render(request, "verify.html", status_code=400, email=pending, error=str(exc))
-    request.session.pop(SESSION_PENDING_KEY, None)
-    request.session[SESSION_EMAIL_KEY] = email
-    if services.find_participant(db, email) is None and email in settings.admin_email_set:
+        return _login_page(request, db, status_code=400, error=str(exc), email=email)
+    remember_device(request, normalised, token)
+    if normalised in settings.admin_email_set and services.find_participant(db, normalised) is None:
         return _redirect("/admin")
     return _redirect("/draw")
 
 
-@router.post("/verify/resend")
-def resend_code(
-    request: Request,
-    csrf: str = Form(""),
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings_dep),
-    sender: EmailSender = Depends(get_sender),
-) -> Response:
-    verify_csrf(request, csrf)
-    pending = request.session.get(SESSION_PENDING_KEY)
-    if not pending:
-        return _redirect("/login")
-    try:
-        services.request_login_code(db, settings, sender, pending)
-        flash(request, "A new code is on its way.", "success")
-    except services.ServiceError as exc:
-        flash(request, str(exc), "error")
-    return _redirect("/verify")
+@router.get("/verify", include_in_schema=False)
+def old_verify_link() -> Response:
+    return _redirect("/login")
 
 
 @router.post("/logout")
 def logout(request: Request, csrf: str = Form("")) -> Response:
     verify_csrf(request, csrf)
-    request.session.clear()
+    # Keep the device token so this device can sign back in later.
+    request.session.pop(SESSION_EMAIL_KEY, None)
     return _redirect("/login")
 
 
@@ -137,7 +104,7 @@ def draw_page(
     if participant is None:
         if is_admin(request):
             return _redirect("/admin")
-        request.session.clear()
+        request.session.pop(SESSION_EMAIL_KEY, None)
         return _redirect("/login")
     receiver = services.assignment_for(db, participant)
     return render(request, "draw.html", event=event, participant=participant, receiver=receiver)

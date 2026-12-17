@@ -41,16 +41,16 @@ def test_nothing_set_points_at_database(monkeypatch, tmp_path):
     assert r.status_code == 503 and "DATABASE_URL is not set" in r.text
 
 
-def test_only_database_and_brevo_key_needed(monkeypatch, tmp_path):
-    """The minimal Vercel setup: Neon adds DATABASE_URL, the organiser adds BREVO_API_KEY."""
+def test_only_database_needed(monkeypatch, tmp_path):
+    """The minimal Vercel setup: Neon adds DATABASE_URL and nothing else is required."""
     url = os.environ.get("TEST_POSTGRES_URL")
     if not url:
         pytest.skip("needs TEST_POSTGRES_URL")
-    c = _boot(monkeypatch, tmp_path, DATABASE_URL=url.replace("postgresql+psycopg://", "postgres://"), BREVO_API_KEY="x")
-    assert "Find out who you are gifting" in c.get("/login").text
+    c = _boot(monkeypatch, tmp_path, DATABASE_URL=url.replace("postgresql+psycopg://", "postgres://"))
+    page = c.get("/login").text
+    assert "Find out who you are gifting" in page and "Group passcode" in page
     s = config.get_settings()
-    assert s.email_backend == "brevo" and s.session_https_only is True and len(s.secret_key) == 64
-    assert s.email_from_address == "giritharan.m@pravaig.com"
+    assert s.session_https_only is True and len(s.secret_key) == 64
 
 
 def test_database_missing(monkeypatch, tmp_path):
@@ -58,17 +58,13 @@ def test_database_missing(monkeypatch, tmp_path):
     assert r.status_code == 503 and "DATABASE_URL is not set" in r.text
 
 
-def test_console_email_refused_on_vercel(monkeypatch, tmp_path):
-    url = os.environ.get("TEST_POSTGRES_URL") or "postgresql+psycopg://nobody@127.0.0.1:1/none"
-    r = _boot(monkeypatch, tmp_path, SANTA_SECRET_KEY="k" * 40, DATABASE_URL=url).get("/")
-    assert r.status_code == 503 and "BREVO_API_KEY is not set" in r.text
-
-
-def test_brevo_key_missing(monkeypatch, tmp_path):
-    r = _boot(
-        monkeypatch, tmp_path, SANTA_SECRET_KEY="k" * 40, DATABASE_URL="postgres://u@h/db", SANTA_EMAIL_BACKEND="brevo"
-    ).get("/")
-    assert r.status_code == 503 and "BREVO_API_KEY is required" in r.text
+def test_email_settings_never_block_startup(monkeypatch, tmp_path):
+    """Sign-in uses the passcode, so a missing or half-set Brevo config must not take the site down."""
+    url = os.environ.get("TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("needs TEST_POSTGRES_URL")
+    c = _boot(monkeypatch, tmp_path, DATABASE_URL=url, SANTA_EMAIL_BACKEND="brevo")
+    assert "Find out who you are gifting" in c.get("/login").text
 
 
 def test_unreachable_database(monkeypatch, tmp_path):

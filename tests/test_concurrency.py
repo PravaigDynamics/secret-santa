@@ -8,6 +8,7 @@ from app import services
 
 
 def _load(db, settings, n: int) -> None:
+    services.set_passcode(db, "jingle 2026")
     services.add_participants(db, settings, "\n".join(f"P {i}, p{i}@pravaig.com" for i in range(n)))
 
 

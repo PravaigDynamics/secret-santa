@@ -19,8 +19,18 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.draw import DrawError, generate_pairs
 from app.emailer import EmailDeliveryError, EmailSender, OutgoingEmail
-from app.models import Assignment, Event, Exclusion, LoginCode, Participant, utcnow
-from app.security import codes_match, generate_code, hash_code
+from app.models import (
+    AccessConfig,
+    Assignment,
+    DeviceClaim,
+    Event,
+    Exclusion,
+    LoginCode,
+    LoginFailure,
+    Participant,
+    utcnow,
+)
+from app.security import codes_match, generate_code, hash_code, hash_token, new_device_token
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +223,9 @@ def lock_and_generate(db: Session) -> int:
     if event.is_locked:
         db.rollback()
         raise ServiceError("The draw is already locked.")
+    if not get_passcode(db):
+        db.rollback()
+        raise ServiceError("Set a group passcode first, so people can sign in once you share the link.")
     ids = list(db.scalars(select(Participant.id)))
     blocked = [(e.person_a_id, e.person_b_id) for e in db.scalars(select(Exclusion))]
     try:
@@ -242,10 +255,12 @@ def reset_draw(db: Session, *, force: bool) -> None:
     logger.warning("Draw reset", extra={"already_revealed": revealed})
 
 
-def wipe_everything(db: Session) -> None:
+def wipe_everything(db: Session, keep_signed_in: frozenset[str] = frozenset()) -> None:
+    """Delete people, pairs and sign-ins. Organisers listed in keep_signed_in stay signed in, and the passcode stays."""
     event = _lock_event(db)
-    for model in (Assignment, Exclusion, LoginCode, Participant):
+    for model in (Assignment, Exclusion, LoginCode, LoginFailure, Participant):
         db.execute(delete(model))
+    db.execute(delete(DeviceClaim).where(DeviceClaim.email.not_in(list(keep_signed_in) or [""])))
     event.title, event.budget, event.exchange_date, event.note, event.locked_at = DEFAULT_TITLE, "", "", "", None
     db.commit()
     logger.warning("All data wiped")
@@ -396,6 +411,114 @@ def verify_login_code(db: Session, settings: Settings, raw_email: str, raw_code:
     if left <= 0:
         raise ServiceError("Too many wrong attempts. Please request a new code.")
     raise ServiceError(f"That code is not right. {left} attempts left.")
+
+
+# --------------------------------------------------------------------------- passcode sign-in
+
+MAX_PASSCODE_FAILURES_PER_HOUR = 10
+
+
+def get_passcode(db: Session) -> str:
+    config = db.get(AccessConfig, 1)
+    return config.passcode if config else ""
+
+
+def set_passcode(db: Session, value: str) -> str:
+    _lock_event(db)
+    passcode = " ".join(value.split())[:60]
+    if passcode and len(passcode) < 4:
+        db.rollback()
+        raise ServiceError("Use a passcode of at least 4 characters.")
+    config = db.get(AccessConfig, 1)
+    if config is None:
+        db.add(AccessConfig(id=1, passcode=passcode))
+    else:
+        config.passcode = passcode
+    db.commit()
+    return passcode
+
+
+def _passcode_matches(expected: str, given: str) -> bool:
+    import hmac
+
+    a = " ".join(expected.split()).lower().encode()
+    b = " ".join(given.split()).lower().encode()
+    return hmac.compare_digest(a, b)
+
+
+def sign_in_with_passcode(
+    db: Session, settings: Settings, raw_email: str, passcode: str, device_tokens: dict[str, str]
+) -> tuple[str, str]:
+    """Check email and passcode and bind the email to this device.
+
+    Returns (email, device_token). The token must be kept in the device's session;
+    without it the same email cannot sign in again from anywhere else.
+    """
+    email = normalise_email(raw_email)
+    if len(email) > 254 or not EMAIL_RE.fullmatch(email) or not email.endswith(settings.domain_suffix):
+        raise ServiceError(f"Please use your {settings.domain_suffix} email address.")
+    is_organiser = email in settings.admin_email_set
+    participant = find_participant(db, email)
+    if participant is None and not is_organiser:
+        raise ServiceError("This email is not on the Secret Santa list. Please check the spelling or contact the organiser.")
+
+    now = utcnow()
+    failures = db.scalar(
+        select(func.count()).select_from(LoginFailure).where(
+            LoginFailure.email == email, LoginFailure.created_at >= now - timedelta(hours=1)
+        )
+    ) or 0
+    if failures >= MAX_PASSCODE_FAILURES_PER_HOUR:
+        raise ServiceError("Too many wrong passcodes for this email. Please wait an hour or contact the organiser.")
+
+    expected = get_passcode(db)
+    if expected:
+        if not _passcode_matches(expected, passcode):
+            db.add(LoginFailure(email=email, created_at=now))
+            db.commit()
+            raise ServiceError("That passcode is not right. Check the message from the organiser.")
+    elif not is_organiser:
+        raise ServiceError("Sign-in has not opened yet. Wait for the organiser to share the passcode.")
+
+    existing_token = device_tokens.get(email, "")
+    claim = db.get(DeviceClaim, email)
+    if claim is not None:
+        if existing_token and claim.token_hash == hash_token(existing_token):
+            return email, existing_token
+        raise ServiceError(
+            "This email is already signed in on another device. If that was not you, tell the organiser so they can reset it."
+        )
+
+    token = new_device_token()
+    db.add(DeviceClaim(email=email, token_hash=hash_token(token), claimed_at=now))
+    try:
+        db.commit()
+    except IntegrityError as exc:  # two devices raced for the same email
+        db.rollback()
+        raise ServiceError(
+            "This email is already signed in on another device. If that was not you, tell the organiser so they can reset it."
+        ) from exc
+    logger.info("Device claimed", extra={"email": email})
+    return email, token
+
+
+def device_claim_is_valid(db: Session, email: str, token: str | None) -> bool:
+    if not token:
+        return False
+    claim = db.get(DeviceClaim, email)
+    return claim is not None and claim.token_hash == hash_token(token)
+
+
+def signed_in_emails(db: Session) -> set[str]:
+    return set(db.scalars(select(DeviceClaim.email)))
+
+
+def reset_device(db: Session, raw_email: str) -> None:
+    email = normalise_email(raw_email)
+    db.execute(delete(DeviceClaim).where(DeviceClaim.email == email))
+    db.execute(delete(LoginFailure).where(LoginFailure.email == email))
+    db.commit()
+    logger.warning("Device sign-in reset", extra={"email": email})
 
 
 def _escape(value: str) -> str:

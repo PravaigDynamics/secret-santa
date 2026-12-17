@@ -6,7 +6,7 @@ import re
 
 from app import services
 from app.services import parse_participant_lines
-from tests.conftest import ADMIN, DEMO, admin_post, csrf_from, draw, new_client, sign_in
+from tests.conftest import ADMIN, DEMO, PASSCODE, admin_post, csrf_from, draw, new_client, player, sign_in
 
 
 def _ids(html: str) -> dict[str, int]:
@@ -99,14 +99,16 @@ def test_exclusion_validation(admin):
 
 
 def test_lock_needs_three_people(client, outbox):
-    sign_in(client, outbox, ADMIN)
+    sign_in(client, outbox, ADMIN, passcode="")
+    admin_post(client, "/admin/passcode", passcode=PASSCODE)
     admin_post(client, "/admin/participants", entries="A One, a@pravaig.com\nB Two, b@pravaig.com")
     r = admin_post(client, "/admin/lock")
     assert "At least 3 participants" in r.text and "Not locked" in r.text
 
 
 def test_impossible_exclusions_leave_draw_unlocked(client, outbox):
-    sign_in(client, outbox, ADMIN)
+    sign_in(client, outbox, ADMIN, passcode="")
+    admin_post(client, "/admin/passcode", passcode=PASSCODE)
     admin_post(client, "/admin/participants", entries="A One, a@pravaig.com\nB Two, b@pravaig.com\nC Three, c@pravaig.com")
     ids = _ids(client.get("/admin").text)
     admin_post(client, "/admin/exclusions", person_a=ids["A One"], person_b=ids["B Two"])
@@ -159,7 +161,8 @@ def test_share_link_uses_public_url(db_url, outbox):
     app = create_app(make_settings(db_url, public_url="santa-pravaig.vercel.app"), email_sender=outbox)
     try:
         c = new_client(app)
-        sign_in(c, outbox, ADMIN)
+        sign_in(c, outbox, ADMIN, passcode="")
+        admin_post(c, "/admin/passcode", passcode=PASSCODE)
         admin_post(c, "/admin/participants", entries="\n".join(f"{n}, {e}" for n, e in DEMO))
         r = admin_post(c, "/admin/lock")
         assert "https://santa-pravaig.vercel.app" in r.text
@@ -169,10 +172,9 @@ def test_share_link_uses_public_url(db_url, outbox):
 
 def test_admin_page_never_shows_pairs(admin, app, outbox, db):
     admin_post(admin, "/admin/lock")
-    before = admin.get("/admin").text
-    for _name, email in DEMO:
-        c = new_client(app)
-        sign_in(c, outbox, email)
+    clients = [player(app, admin, email) for _name, email in DEMO]
+    before = admin.get("/admin").text  # everyone signed in, nobody drawn yet
+    for c in clients:
         assert draw(c).status_code == 200
     after = admin.get("/admin").text
     assert after.count(">Yes<") == 5
