@@ -76,7 +76,7 @@ def test_passcode_guessing_is_rate_limited(admin, app):
     for _ in range(10):
         sign_in(c, None, MONIKA, passcode="guess", expect_ok=False)
     r = sign_in(c, None, MONIKA, expect_ok=False)  # even the right passcode now
-    assert "Too many wrong passcodes" in r.text
+    assert "Too many wrong attempts" in r.text
 
 
 def test_one_device_per_email(admin, app):

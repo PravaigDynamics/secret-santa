@@ -27,6 +27,7 @@ from app.models import (
     Exclusion,
     LoginCode,
     LoginFailure,
+    OrganiserPin,
     Participant,
     utcnow,
 )
@@ -434,12 +435,15 @@ def get_passcode(db: Session) -> str:
     return config.passcode if config else ""
 
 
-def set_passcode(db: Session, value: str) -> str:
+def set_passcode(db: Session, value: str, settings: Settings | None = None) -> str:
     _lock_event(db)
     passcode = " ".join(value.split())[:60]
     if passcode and len(passcode) < 4:
         db.rollback()
         raise ServiceError("Use a passcode of at least 4 characters.")
+    if passcode and settings is not None and _pin_matches(db, settings, passcode):
+        db.rollback()
+        raise ServiceError("The group passcode must be different from the organiser PIN.")
     config = db.get(AccessConfig, 1)
     if config is None:
         db.add(AccessConfig(id=1, passcode=passcode))
@@ -469,18 +473,23 @@ def sign_in_with_passcode(
     if len(email) > 254 or not EMAIL_RE.fullmatch(email) or not email.endswith(settings.domain_suffix):
         raise ServiceError(f"Please use your {settings.domain_suffix} email address.")
     is_organiser = email in settings.admin_email_set
+
+    if is_organiser and organiser_pin_is_set(db):
+        # Organisers use their PIN and may sign in on any number of devices.
+        _check_failures(db, email)
+        if not _pin_matches(db, settings, passcode):
+            db.add(LoginFailure(email=email, created_at=utcnow()))
+            db.commit()
+            raise ServiceError("That organiser PIN is not right.")
+        logger.info("Organiser signed in with PIN", extra={"email": email})
+        return email, organiser_session_token(db)
+
     participant = find_participant(db, email)
     if participant is None and not is_organiser:
         raise ServiceError("This email is not on the Secret Santa list. Please check the spelling or contact the organiser.")
 
     now = utcnow()
-    failures = db.scalar(
-        select(func.count()).select_from(LoginFailure).where(
-            LoginFailure.email == email, LoginFailure.created_at >= now - timedelta(hours=1)
-        )
-    ) or 0
-    if failures >= MAX_PASSCODE_FAILURES_PER_HOUR:
-        raise ServiceError("Too many wrong passcodes for this email. Please wait an hour or contact the organiser.")
+    _check_failures(db, email)
 
     expected = get_passcode(db)
     if expected:
@@ -513,11 +522,82 @@ def sign_in_with_passcode(
     return email, token
 
 
+def _check_failures(db: Session, email: str) -> None:
+    failures = db.scalar(
+        select(func.count()).select_from(LoginFailure).where(
+            LoginFailure.email == email, LoginFailure.created_at >= utcnow() - timedelta(hours=1)
+        )
+    ) or 0
+    if failures >= MAX_PASSCODE_FAILURES_PER_HOUR:
+        raise ServiceError("Too many wrong attempts for this email. Please wait an hour or ask the other organiser to reset it.")
+
+
+# Organiser PIN ---------------------------------------------------------------
+
+ORGANISER_TOKEN_PREFIX = "pin:"
+
+
+def _hash_pin(settings: Settings, pin: str) -> str:
+    import hashlib
+    import hmac as _hmac
+
+    normalised = " ".join(pin.split()).lower()
+    return _hmac.new(settings.secret_key.encode(), f"organiser-pin:{normalised}".encode(), hashlib.sha256).hexdigest()
+
+
+def _stored_pin_hash(db: Session) -> str:
+    row = db.get(OrganiserPin, 1)
+    return row.pin_hash if row else ""
+
+
+def organiser_pin_is_set(db: Session) -> bool:
+    return bool(_stored_pin_hash(db))
+
+
+def _pin_matches(db: Session, settings: Settings, pin: str) -> bool:
+    import hmac as _hmac
+
+    stored = _stored_pin_hash(db)
+    return bool(stored) and bool(pin.strip()) and _hmac.compare_digest(stored, _hash_pin(settings, pin))
+
+
+def organiser_session_token(db: Session) -> str:
+    """Session token for PIN sign-ins. Changing the PIN signs out every PIN session."""
+    return ORGANISER_TOKEN_PREFIX + hash_token(_stored_pin_hash(db))[:32]
+
+
+def set_organiser_pin(db: Session, settings: Settings, pin: str) -> None:
+    _lock_event(db)
+    clean = " ".join(pin.split())
+    if len(clean) < 6:
+        db.rollback()
+        raise ServiceError("Use an organiser PIN of at least 6 characters.")
+    passcode = get_passcode(db)
+    if passcode and _passcode_matches(passcode, clean):
+        db.rollback()
+        raise ServiceError("The organiser PIN must be different from the group passcode.")
+    row = db.get(OrganiserPin, 1)
+    if row is None:
+        db.add(OrganiserPin(id=1, pin_hash=_hash_pin(settings, clean)))
+    else:
+        row.pin_hash = _hash_pin(settings, clean)
+    db.commit()
+    logger.warning("Organiser PIN changed")
+
+
 def device_claim_is_valid(db: Session, email: str, token: str | None) -> bool:
     if not token:
         return False
     claim = db.get(DeviceClaim, email)
     return claim is not None and claim.token_hash == hash_token(token)
+
+
+def session_is_valid(db: Session, settings: Settings, email: str, token: str | None) -> bool:
+    if not token:
+        return False
+    if token.startswith(ORGANISER_TOKEN_PREFIX):
+        return email in settings.admin_email_set and organiser_pin_is_set(db) and token == organiser_session_token(db)
+    return device_claim_is_valid(db, email, token)
 
 
 def signed_in_emails(db: Session) -> set[str]:

@@ -88,6 +88,15 @@ class AccessConfig(Base):
     passcode: Mapped[str] = mapped_column(String(60), default="")
 
 
+class OrganiserPin(Base):
+    """Single row with the hashed PIN organisers use to sign in on any device."""
+
+    __tablename__ = "organiser_pin"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    pin_hash: Mapped[str] = mapped_column(String(64), default="")
+
+
 class DeviceClaim(Base):
     """Binds an email to the first device that signed in with it."""
 

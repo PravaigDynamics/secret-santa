@@ -40,11 +40,24 @@
       <input name="passcode" value="{{ passcode }}" placeholder="e.g. jingle2026" maxlength="60" autocomplete="off" aria-label="Group passcode">
       <button class="btn btn-secondary" type="submit">Save passcode</button>
     </form>
+
+    <h2 class="section-gap">Organiser PIN</h2>
+    <p class="muted small">
+      {% if organiser_pin_set %}<span class="badge badge-live">Set</span>{% else %}<span class="badge badge-draft">Not set</span>{% endif %}
+      You and the other organiser sign in on any device with your email and this PIN, typed in the passcode box. Keep it between the two of you and never post it in the group.
+    </p>
+    <form method="post" action="/admin/organiser-pin" class="form form-inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <input name="pin" type="password" minlength="6" maxlength="60" placeholder="{{ 'Type a new PIN to change it' if organiser_pin_set else 'At least 6 characters' }}" autocomplete="new-password" aria-label="Organiser PIN" required>
+      <button class="btn btn-secondary" type="submit">{{ 'Change PIN' if organiser_pin_set else 'Save PIN' }}</button>
+    </form>
+
     <ul class="list">
       {% for o in organisers %}
       <li>
         <span>Organiser: {{ o }}</span>
-        {% if o in signed_in %}
+        {% if organiser_pin_set %}<span class="badge badge-live">Any device with PIN</span>
+        {% elif o in signed_in %}
           {% if o == user_email %}<span class="badge badge-live">This device</span>
           {% else %}
           <form method="post" action="/admin/devices/reset">

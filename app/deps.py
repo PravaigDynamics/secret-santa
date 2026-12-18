@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.models import Participant
 from app.security import csrf_token
-from app.services import device_claim_is_valid, find_participant
+from app.services import find_participant, session_is_valid
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 SESSION_EMAIL_KEY = "email"
@@ -58,7 +58,7 @@ def require_login(request: Request, db: Session = Depends(get_db)) -> str:
     email = current_email(request)
     if not email:
         raise LoginRequired
-    if not device_claim_is_valid(db, email, device_tokens(request).get(email)):
+    if not session_is_valid(db, request.app.state.settings, email, device_tokens(request).get(email)):
         # The organiser reset this sign-in, or the session belongs to an old device.
         request.session.pop(SESSION_EMAIL_KEY, None)
         flash(request, "You were signed out. Please sign in again.", "info")

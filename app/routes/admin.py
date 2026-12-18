@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app import services
 from app.config import Settings
-from app.deps import flash, get_db, get_settings_dep, render, require_admin  # noqa: F401
+from app.deps import device_tokens, flash, get_db, get_settings_dep, remember_device, render, require_admin
 from app.security import verify_csrf
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
@@ -27,6 +27,7 @@ def dashboard(
         "admin/dashboard.html",
         share_url=settings.public_url or str(request.base_url).rstrip("/"),
         passcode=services.get_passcode(db),
+        organiser_pin_set=services.organiser_pin_is_set(db),
         signed_in=services.signed_in_emails(db),
         organisers=sorted(settings.admin_email_set),
         event=services.get_event(db),
@@ -54,11 +55,33 @@ def save_event(
 
 @router.post("/passcode")
 def save_passcode(
-    request: Request, passcode: str = Form(""), csrf: str = Form(""), db: Session = Depends(get_db)
+    request: Request,
+    passcode: str = Form(""),
+    csrf: str = Form(""),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
 ) -> Response:
     verify_csrf(request, csrf)
-    value = services.set_passcode(db, passcode)
+    value = services.set_passcode(db, passcode, settings)
     flash(request, "Passcode saved." if value else "Passcode cleared. Only organisers can sign in now.", "success")
+    return _back()
+
+
+@router.post("/organiser-pin")
+def save_organiser_pin(
+    request: Request,
+    pin: str = Form(""),
+    csrf: str = Form(""),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+    me: str = Depends(require_admin),
+) -> Response:
+    verify_csrf(request, csrf)
+    services.set_organiser_pin(db, settings, pin)
+    # Changing the PIN signs out older PIN sessions; keep the person who changed it signed in.
+    if device_tokens(request).get(me, "").startswith(services.ORGANISER_TOKEN_PREFIX):
+        remember_device(request, me, services.organiser_session_token(db))
+    flash(request, "Organiser PIN saved. Both organisers can now sign in on any device with their email and this PIN.", "success")
     return _back()
 
 
