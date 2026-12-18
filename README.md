@@ -2,7 +2,7 @@
 
 A web app for the company Secret Santa. An organiser loads the list and locks the draw, then shares one link. Each person signs in with a 6-digit code sent to their pravaig.com email, clicks "Draw my person", and sees who they are gifting.
 
-Organisers: giritharan.m@pravaig.com and sirisha.mv@pravaig.com. Nobody else sees or can use the organiser controls.
+Organisers: giritharan.m@pravaig.com, sirisha.mv@pravaig.com and kavya.narayanan@pravaig.com. Nobody else sees or can use the organiser controls.
 
 ## How the draw works
 

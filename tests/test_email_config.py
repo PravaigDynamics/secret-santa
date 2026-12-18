@@ -96,9 +96,11 @@ def test_https_cookies_on_by_default_on_vercel(monkeypatch):
     assert Settings(**BASE).session_https_only is False
 
 
-def test_default_admins_are_exactly_giritharan_and_sirisha(monkeypatch):
+def test_default_organisers_are_exactly_giri_sirisha_and_kavya(monkeypatch):
     monkeypatch.delenv("SANTA_ADMIN_EMAILS", raising=False)
-    assert Settings(**BASE).admin_email_set == {"giritharan.m@pravaig.com", "sirisha.mv@pravaig.com"}
+    assert Settings(**BASE).admin_email_set == {
+        "giritharan.m@pravaig.com", "sirisha.mv@pravaig.com", "kavya.narayanan@pravaig.com"
+    }
 
 
 def test_admin_list_is_normalised():

@@ -40,7 +40,7 @@ class Settings(BaseSettings):
 
     allowed_email_domain: str = "pravaig.com"
     admin_emails: str = Field(
-        default="giritharan.m@pravaig.com,sirisha.mv@pravaig.com",
+        default="giritharan.m@pravaig.com,sirisha.mv@pravaig.com,kavya.narayanan@pravaig.com",
         description="Comma-separated organiser emails. Only these people see or can use the organiser controls.",
     )
 
