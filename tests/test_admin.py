@@ -212,3 +212,23 @@ def test_service_level_wipe_then_reimport(admin, db, settings):
     services.wipe_everything(db)
     result = services.add_participants(db, settings, "\n".join(f"{n}, {e}" for n, e in DEMO))
     assert len(result.added) == 5
+
+
+def test_rename_works_after_lock_and_keeps_pairs(admin, app, db):
+    admin_post(admin, "/admin/participants", entries="Dawal, dvk@pravaig.com")
+    admin_post(admin, "/admin/lock")
+    person = services.find_participant(db, "dvk@pravaig.com")
+    before = {a.giver_id: a.receiver_id for a in db.scalars(__import__("sqlalchemy").select(__import__("app.models", fromlist=["Assignment"]).Assignment))}
+    r = admin_post(admin, f"/admin/participants/{person.id}/rename", name="  Dhawal   Khullar ")
+    assert "Renamed to Dhawal Khullar" in r.text and ">Dhawal Khullar<" in r.text
+    db.expire_all()
+    after = {a.giver_id: a.receiver_id for a in db.scalars(__import__("sqlalchemy").select(__import__("app.models", fromlist=["Assignment"]).Assignment))}
+    assert before == after
+    assert "cannot be empty" in admin_post(admin, f"/admin/participants/{person.id}/rename", name="   ").text
+
+
+def test_players_cannot_rename(admin, app, db):
+    c = player(app, admin, DEMO[1][1])
+    pid = services.find_participant(db, DEMO[1][1]).id
+    r = c.post(f"/admin/participants/{pid}/rename", data={"name": "Hacked", "csrf": csrf_from(c.get("/draw").text)})
+    assert r.status_code == 403

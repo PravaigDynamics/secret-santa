@@ -123,6 +123,16 @@ def import_participants(
     return _back()
 
 
+@router.post("/participants/{participant_id}/rename")
+def rename_participant(
+    request: Request, participant_id: int, name: str = Form(""), csrf: str = Form(""), db: Session = Depends(get_db)
+) -> Response:
+    verify_csrf(request, csrf)
+    new_name = services.rename_participant(db, participant_id, name)
+    flash(request, f"Renamed to {new_name}. Their pair is unchanged.", "success")
+    return _back()
+
+
 @router.post("/participants/{participant_id}/delete")
 def remove_participant(
     request: Request, participant_id: int, csrf: str = Form(""), db: Session = Depends(get_db)

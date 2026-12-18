@@ -228,3 +228,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .section-gap { margin-top: var(--space-6); }
 .inline-form { display: inline; margin-left: var(--space-2); }
 .share-message { font-family: var(--font-body); font-size: 14px; background: var(--cream); margin-top: var(--space-2); }
+
+.rename { display: inline-block; margin-right: var(--space-3); text-align: left; }
+.rename summary { list-style: none; display: inline; font-size: 13px; }
+.rename summary::-webkit-details-marker { display: none; }
+.rename-form { margin-top: var(--space-2); min-width: 240px; }

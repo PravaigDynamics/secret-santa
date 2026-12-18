@@ -188,6 +188,19 @@ def delete_participant(db: Session, participant_id: int) -> None:
     db.commit()
 
 
+def rename_participant(db: Session, participant_id: int, name: str) -> str:
+    """Fix a display name. Allowed after locking: names never affect the pairs."""
+    clean = re.sub(r"[<>]", "", " ".join(name.split()))[:120]
+    if not clean:
+        raise ServiceError("Name cannot be empty.")
+    participant = db.get(Participant, participant_id)
+    if participant is None:
+        raise ServiceError("That participant was already removed.")
+    participant.name = clean
+    db.commit()
+    return clean
+
+
 def list_participants(db: Session) -> list[Participant]:
     return list(db.scalars(select(Participant).order_by(func.lower(Participant.name), Participant.id)))
 

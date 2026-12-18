@@ -114,6 +114,14 @@
             </td>
             <td>{% if p.revealed_at %}<span class="badge badge-live">Yes</span>{% else %}<span class="badge badge-draft">Not yet</span>{% endif %}</td>
             <td class="align-right">
+              <details class="rename">
+                <summary class="link-button">Rename</summary>
+                <form method="post" action="/admin/participants/{{ p.id }}/rename" class="form-inline rename-form">
+                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                  <input name="name" value="{{ p.name }}" maxlength="120" required aria-label="New name for {{ p.email }}">
+                  <button class="btn btn-secondary" type="submit">Save</button>
+                </form>
+              </details>
               {% if not status.locked %}
               <form method="post" action="/admin/participants/{{ p.id }}/delete">
                 <input type="hidden" name="csrf" value="{{ csrf_token }}">
