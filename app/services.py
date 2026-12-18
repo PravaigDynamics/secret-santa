@@ -175,6 +175,74 @@ def add_participants(db: Session, settings: Settings, text: str) -> ImportResult
     return result
 
 
+def add_late_joiners(db: Session, settings: Settings, text: str) -> ImportResult:
+    """Add people after the draw is locked without changing any name already seen.
+
+    Each newcomer N is spliced into the loop A -> B as A -> N -> B, where A is a
+    random person who has not revealed yet. Only A's unseen pair changes, the loop
+    stays a single cycle, and exclusions are respected.
+    """
+    import random
+
+    event = _lock_event(db)
+    if not event.is_locked:
+        db.rollback()
+        raise ServiceError("The draw is not locked yet. Use Add to list instead.")
+    result = ImportResult()
+    existing = set(db.scalars(select(Participant.email)))
+    blocked = {frozenset((e.person_a_id, e.person_b_id)) for e in db.scalars(select(Exclusion))}
+    rng = random.SystemRandom()
+
+    for item in parse_participant_lines(text):
+        if isinstance(item, str):
+            result.skipped.append(f"{item[:80]} (needs one name and one email)")
+            continue
+        name, email = item
+        if not email.endswith(settings.domain_suffix):
+            result.skipped.append(f"{email} (not a {settings.domain_suffix} address)")
+            continue
+        if email in existing:
+            result.skipped.append(f"{email} (already on the list)")
+            continue
+
+        newcomer = Participant(name=name, email=email)
+        db.add(newcomer)
+        db.flush()
+        candidates = list(
+            db.scalars(
+                select(Assignment)
+                .join(Participant, Participant.id == Assignment.giver_id)
+                .where(Participant.revealed_at.is_(None), Participant.id != newcomer.id)
+            )
+        )
+        rng.shuffle(candidates)
+        slot = next(
+            (
+                a
+                for a in candidates
+                if frozenset((a.giver_id, newcomer.id)) not in blocked
+                and frozenset((newcomer.id, a.receiver_id)) not in blocked
+            ),
+            None,
+        )
+        if slot is None:
+            db.rollback()
+            raise ServiceError(
+                f"Could not add {name}: everyone has already opened their result, so adding someone would change a "
+                "name people have seen. Use Reset the draw if you really need to."
+            )
+        old_receiver = slot.receiver_id
+        slot.receiver_id = newcomer.id
+        db.flush()  # free old_receiver before reusing it (receiver is unique)
+        db.add(Assignment(giver_id=newcomer.id, receiver_id=old_receiver))
+        db.flush()
+        existing.add(email)
+        result.added.append(name)
+    db.commit()
+    logger.info("Late joiners added", extra={"added": len(result.added)})
+    return result
+
+
 def delete_participant(db: Session, participant_id: int) -> None:
     _lock_unlocked_event(db)
     participant = db.get(Participant, participant_id)

@@ -123,6 +123,25 @@ def import_participants(
     return _back()
 
 
+@router.post("/late-joiners")
+def add_late_joiners(
+    request: Request,
+    entries: str = Form(""),
+    csrf: str = Form(""),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    verify_csrf(request, csrf)
+    result = services.add_late_joiners(db, settings, entries)
+    if result.added:
+        flash(request, f"Added {', '.join(result.added)} to the draw. Nobody who has already drawn was affected.", "success")
+    for line in result.skipped[:10]:
+        flash(request, f"Skipped {line}", "error")
+    if not result.added and not result.skipped:
+        flash(request, "Nothing to add. Paste one person per line.", "error")
+    return _back()
+
+
 @router.post("/participants/{participant_id}/rename")
 def rename_participant(
     request: Request, participant_id: int, name: str = Form(""), csrf: str = Form(""), db: Session = Depends(get_db)

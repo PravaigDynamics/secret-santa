@@ -75,7 +75,12 @@
   <section class="card">
     <h2>2. Add people</h2>
     {% if status.locked %}
-    <p class="muted">The draw is locked. Reset it below to change the list.</p>
+    <p class="muted small">The draw is locked. You can still add a late joiner: they are slotted in through someone who has not opened their result yet, so nobody who has already seen a name is affected.</p>
+    <form method="post" action="/admin/late-joiners" class="form">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <textarea name="entries" rows="2" placeholder="Name, email{{ domain_suffix }}" required></textarea>
+      <button class="btn btn-secondary" type="submit">Add late joiner</button>
+    </form>
     {% else %}
     <p class="muted small">One person per line: <code>Name, email</code>, or just the email and the name is filled in for you. You can paste straight from Excel. Only {{ domain_suffix }} addresses are accepted.</p>
     <form method="post" action="/admin/participants" class="form">
